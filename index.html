@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Puppy Jump: Stair Climb Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #e0f7fa;
+            font-family: 'Comic Sans MS', cursive, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        canvas {
+            background: linear-gradient(to bottom, #87ceeb 0%, #f0f4c3 100%);
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.1);
+            border: 8px solid #ffffff;
+            border-radius: 15px;
+        }
+        .ui-overlay {
+            position: absolute;
+            pointer-events: none;
+            width: 400px;
+            height: 600px;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        .score-board {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #d84315;
+            text-shadow: 2px 2px #ffffff;
+        }
+        .menu-overlay {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.95);
+            width: 400px;
+            height: 600px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            text-align: center;
+            border-radius: 15px;
+        }
+        button {
+            background: #ff9800;
+            border: none;
+            color: white;
+            padding: 15px 35px;
+            font-size: 1.4rem;
+            cursor: pointer;
+            transition: 0.3s;
+            margin-top: 20px;
+            border-radius: 50px;
+            box-shadow: 0 4px #e65100;
+        }
+        #giftAlert {
+            position: absolute;
+            top: 100px;
+            background: #ffeb3b;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-weight: bold;
+            border: 3px solid #f57f17;
+            display: none;
+            animation: bounce 1s infinite;
+        }
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        .warning-text {
+            color: #f44336;
+            font-weight: bold;
+            font-size: 12px;
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="startMenu" class="menu-overlay">
+        <h1 class="text-4xl font-black mb-2 text-orange-500">PUPPY STAIRS 🐶</h1>
+        <p class="text-lg text-green-700 mb-4 font-bold">Lompat Sesuai Arah!</p>
+        <div class="text-sm text-gray-600 mb-6 leading-relaxed">
+            Skor 50: Kecepatan meningkat!<br>
+            Skor 100: Ambil Hadiah & Hati-hati!<br>
+            <b>Tangga akan hancur setelah skor 100!</b>
+        </div>
+        <button onclick="startGame()">MULAI MENDAKI</button>
+    </div>
+
+    <div id="giftAlert">🎁 KAMU MENDAPATKAN HADIAH! 🎁</div>
+
+    <div id="gameOverMenu" class="menu-overlay" style="display:none">
+        <h2 class="text-4xl font-bold text-red-500 mb-2">YAH, JATUH! 🐾</h2>
+        <p id="finalScore" class="text-2xl text-orange-600 mb-6">Skor: 0</p>
+        <button onclick="startGame()">COBA LAGI</button>
+    </div>
+
+    <div class="ui-overlay">
+        <div class="score-board" id="scoreDisplay">0</div>
+        <div id="dangerMsg" class="warning-text" style="display:none">AWAS! TANGGA MULAI HANCUR!</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const giftAlert = document.getElementById('giftAlert');
+        const dangerMsg = document.getElementById('dangerMsg');
+        
+        const WIDTH = 400;
+        const HEIGHT = 600;
+        canvas.width = WIDTH;
+        canvas.height = HEIGHT;
+
+        let isRunning = false;
+        let score = 0;
+        let platforms = [];
+        let cameraY = 0;
+        let particles = [];
+        let giftTaken = false;
+
+        const player = {
+            x: 0,
+            y: 0,
+            width: 40,
+            height: 40,
+            startX: 0,
+            startY: 0,
+            targetX: 0,
+            targetY: 0,
+            isJumping: false,
+            jumpProgress: 0,
+            currentPlatformIndex: 0,
+            facingRight: true,
+
+            draw() {
+                const drawX = this.x;
+                const drawY = this.y - cameraY;
+
+                ctx.save();
+                ctx.translate(drawX + this.width/2, drawY + this.height/2);
+                if (!this.facingRight) ctx.scale(-1, 1);
+                
+                let jumpHeight = 0;
+                if (this.isJumping) {
+                    jumpHeight = Math.sin(this.jumpProgress * Math.PI) * 40;
+                }
+
+                ctx.translate(0, -jumpHeight);
+                // Warna Cokelat Muda Baru (Tan/Light Brown)
+                ctx.fillStyle = '#D2B48C'; 
+                ctx.beginPath(); ctx.ellipse(0, 0, 18, 15, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(0, -12, 12, 0, Math.PI * 2); ctx.fill();
+                
+                // Telinga (Sedikit lebih gelap)
+                ctx.fillStyle = '#C19A6B';
+                ctx.beginPath(); ctx.ellipse(-10, -18, 5, 8, Math.PI/4, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(10, -18, 5, 8, -Math.PI/4, 0, Math.PI*2); ctx.fill();
+                
+                ctx.fillStyle = 'white';
+                ctx.beginPath(); ctx.arc(-4, -14, 3, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.arc(4, -14, 3, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = 'black';
+                ctx.beginPath(); ctx.arc(-4, -14, 1.5, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.arc(4, -14, 1.5, 0, Math.PI*2); ctx.fill();
+
+                ctx.restore();
+            },
+
+            update() {
+                if (this.isJumping) {
+                    let speed = score >= 50 ? 0.12 : 0.08;
+                    this.jumpProgress += speed;
+
+                    if (this.jumpProgress >= 1) {
+                        this.jumpProgress = 0;
+                        this.isJumping = false;
+                        this.x = this.targetX;
+                        this.y = this.targetY;
+                        
+                        const onPlatform = platforms.find(p => 
+                            !p.isBroken && // Pastikan tangga belum hancur
+                            Math.abs(this.y + this.height - p.y) < 15 &&
+                            this.x + this.width/2 >= p.x &&
+                            this.x + this.width/2 <= p.x + p.width
+                        );
+
+                        if (!onPlatform) {
+                            this.isJumping = true;
+                            this.jumpProgress = 1; 
+                            endGame();
+                        } else {
+                            score++;
+                            scoreDisplay.innerText = score;
+                            this.currentPlatformIndex = onPlatform.index;
+
+                            // Reset timer tangga saat baru mendarat
+                            onPlatform.landTime = Date.now();
+
+                            if (onPlatform.hasGift && !giftTaken) {
+                                triggerGift();
+                                onPlatform.hasGift = false;
+                            }
+                        }
+                    } else {
+                        this.x = this.startX + (this.targetX - this.startX) * this.jumpProgress;
+                        this.y = this.startY + (this.targetY - this.startY) * this.jumpProgress;
+                    }
+                } else {
+                    // Jika diam di tangga dan skor > 100, tangga bisa hancur
+                    const currentPlatform = platforms.find(p => p.index === this.currentPlatformIndex);
+                    if (currentPlatform && score >= 100 && currentPlatform.index > 0) {
+                        const timeOnPlatform = Date.now() - currentPlatform.landTime;
+                        
+                        // Setelah 1.5 detik diam, tangga hancur
+                        if (timeOnPlatform > 1500) {
+                            currentPlatform.isBroken = true;
+                            createParticles(this.x + this.width/2, this.y + this.height, "#8bc34a");
+                            endGame();
+                        }
+                    }
+                }
+
+                const targetCameraY = this.y - HEIGHT + 250;
+                cameraY += (targetCameraY - cameraY) * 0.1;
+
+                // Tampilkan warning msg jika sudah level 100
+                dangerMsg.style.display = score >= 100 ? 'block' : 'none';
+            },
+
+            jump(side) {
+                if (this.isJumping) return;
+
+                this.isJumping = true;
+                this.jumpProgress = 0;
+                this.facingRight = (side === 'right');
+                this.startX = this.x;
+                this.startY = this.y;
+
+                const jumpDistance = 110;
+                const jumpUp = 80;
+
+                this.targetX = side === 'right' ? this.x + jumpDistance : this.x - jumpDistance;
+                this.targetY = this.y - jumpUp;
+                
+                createParticles(this.x + this.width/2, this.y + this.height, "white");
+            }
+        };
+
+        class Platform {
+            constructor(index, lastX, lastY) {
+                this.index = index;
+                this.width = 100;
+                this.height = 15;
+                this.hasGift = (index === 100);
+                this.landTime = 0;
+                this.isBroken = false;
+                
+                const side = Math.random() > 0.5 ? 1 : -1;
+                this.x = lastX + (side * 110);
+                
+                if (this.x < 10) this.x = lastX + 110;
+                if (this.x > WIDTH - 110) this.x = lastX - 110;
+
+                this.y = lastY - 80;
+            }
+
+            draw() {
+                if (this.isBroken) return;
+
+                ctx.save();
+                
+                // Visual Getar/Warna Merah jika tangga mau hancur
+                let shakeX = 0;
+                if (score >= 100 && this.landTime > 0 && player.currentPlatformIndex === this.index && !player.isJumping) {
+                    const elapsed = Date.now() - this.landTime;
+                    if (elapsed > 700) {
+                        shakeX = Math.sin(Date.now() * 0.1) * 3;
+                        ctx.fillStyle = '#f44336'; // Berubah merah sebagai peringatan
+                    } else {
+                        ctx.fillStyle = '#8bc34a';
+                    }
+                } else {
+                    ctx.fillStyle = '#8bc34a'; 
+                }
+                
+                ctx.beginPath();
+                ctx.roundRect(this.x + shakeX, this.y - cameraY, this.width, this.height, 5);
+                ctx.fill();
+                
+                ctx.strokeStyle = '#5d4037';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(this.x + shakeX, this.y - cameraY, this.width, this.height);
+
+                if (this.hasGift) {
+                    ctx.fillStyle = '#f44336';
+                    ctx.fillRect(this.x + this.width/2 - 15 + shakeX, this.y - cameraY - 30, 30, 30);
+                    ctx.fillStyle = '#ffeb3b';
+                    ctx.fillRect(this.x + this.width/2 - 15 + shakeX, this.y - cameraY - 18, 30, 6);
+                    ctx.fillRect(this.x + this.width/2 - 3 + shakeX, this.y - cameraY - 30, 6, 30);
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width/2 - 8 + shakeX, this.y - cameraY - 32, 6, 0, Math.PI*2);
+                    ctx.arc(this.x + this.width/2 + 8 + shakeX, this.y - cameraY - 32, 6, 0, Math.PI*2);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+        }
+
+        function triggerGift() {
+            giftTaken = true;
+            giftAlert.style.display = 'block';
+            for(let i=0; i<30; i++) {
+                createParticles(player.x, player.y, `hsl(${Math.random()*360}, 100%, 50%)`);
+            }
+            setTimeout(() => { giftAlert.style.display = 'none'; }, 3000);
+        }
+
+        function createParticles(x, y, color) {
+            for(let i=0; i<8; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random()-0.5)*6,
+                    vy: (Math.random()-0.5)*6,
+                    life: 30,
+                    color: color
+                });
+            }
+        }
+
+        function spawnInitialPlatforms() {
+            platforms = [];
+            platforms.push({
+                index: 0,
+                x: WIDTH/2 - 50,
+                y: HEIGHT - 80,
+                width: 100,
+                height: 15,
+                hasGift: false,
+                isBroken: false,
+                landTime: 0,
+                draw() {
+                    ctx.fillStyle = '#8bc34a';
+                    ctx.beginPath();
+                    ctx.roundRect(this.x, this.y - cameraY, this.width, this.height, 5);
+                    ctx.fill();
+                    ctx.strokeStyle = '#5d4037';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(this.x, this.y - cameraY, this.width, this.height);
+                }
+            });
+
+            for(let i=1; i<110; i++) {
+                const prev = platforms[i-1];
+                platforms.push(new Platform(i, prev.x, prev.y));
+            }
+        }
+
+        function gameLoop() {
+            if (!isRunning) return;
+            ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+            player.update();
+            platforms.forEach(p => p.draw());
+            
+            particles.forEach((p, i) => {
+                p.x += p.vx; p.y += p.vy; p.life--;
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life/30;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y - cameraY, 4, 0, Math.PI*2);
+                ctx.fill();
+                if(p.life <= 0) particles.splice(i, 1);
+            });
+            ctx.globalAlpha = 1;
+
+            player.draw();
+
+            if (platforms[platforms.length-1].y - cameraY > -200) {
+                const last = platforms[platforms.length-1];
+                platforms.push(new Platform(last.index + 1, last.x, last.y));
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            isRunning = true;
+            score = 0;
+            cameraY = 0;
+            giftTaken = false;
+            scoreDisplay.innerText = "0";
+            giftAlert.style.display = 'none';
+            dangerMsg.style.display = 'none';
+            spawnInitialPlatforms();
+            
+            player.currentPlatformIndex = 0;
+            player.x = platforms[0].x + 30;
+            player.y = platforms[0].y - player.height;
+            player.targetX = player.x;
+            player.targetY = player.y;
+            player.isJumping = false;
+            player.jumpProgress = 0;
+
+            document.getElementById('startMenu').style.display = 'none';
+            document.getElementById('gameOverMenu').style.display = 'none';
+            gameLoop();
+        }
+
+        function endGame() {
+            isRunning = false;
+            document.getElementById('gameOverMenu').style.display = 'flex';
+            document.getElementById('finalScore').innerText = `Skor: ${score}`;
+        }
+
+        window.addEventListener('keydown', e => {
+            if (!isRunning || player.isJumping) return;
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') player.jump('left');
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') player.jump('right');
+        });
+
+        canvas.addEventListener('mousedown', e => {
+            if (!isRunning || player.isJumping) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            player.jump(x < WIDTH/2 ? 'left' : 'right');
+        });
+
+    </script>
+</body>
+</html>
